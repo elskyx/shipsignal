@@ -1,19 +1,13 @@
-# ShipSignal — Release Readiness Copilot for Jira
+# ShipSignal — Release Readiness for Jira
 
-**Codegeist 2026 entry** (Apps for Software Teams; bonus tracks: Best Agents —
-Rovo/Assignable agents, and Best app with Atlassian MCP).
+**Codegeist 2026 entry** (Apps for Software Teams).
 
 ShipSignal answers *"is this version actually safe to ship?"* with a
 deterministic, evidence-backed GO / CAUTION / NO-GO brief computed from live
-Jira data — open blockers, stale issues, and open high-priority bugs — through
-three surfaces that share one action layer:
+Jira data — open blockers, stale issues, and open high-priority bugs — shown
+on a **Jira project page** dashboard (UI Kit).
 
-- **ShipSignal Analyst**, a Rovo agent (`rovo:agent`) with a
-  `release-readiness-review` skill (`rovo:skill`),
-- an **MCP server** (`rovo:mcp`) exposing the same tools to external agents,
-- a **Jira project page** dashboard (UI Kit).
-
-## Actions / MCP tools
+## Actions
 
 | Action | Verb | Inputs | What it returns |
 |---|---|---|---|
@@ -29,11 +23,10 @@ and is covered by unit tests that run anywhere:
 npm test        # node --test, no Atlassian account needed
 ```
 
-## Setup (requires the entrant's Atlassian account)
+## Setup (requires an Atlassian account)
 
 1. Create a free Atlassian account and a free Atlassian Cloud developer site
-   with Jira on it, and activate **Rovo** on the site
-   (https://developer.atlassian.com/cloud/).
+   with Jira on it (https://developer.atlassian.com/cloud/).
 2. Install the Forge CLI (≥ 13.3.0) and log in with an Atlassian API token:
    ```bash
    npm install -g @forge/cli@latest
@@ -52,20 +45,17 @@ npm test        # node --test, no Atlassian account needed
    forge install --site <your-site>.atlassian.net --product jira
    ```
 5. Seed a demo project: create a project, a fixVersion, and a mix of done /
-   in-progress / blocked / stale issues, then ask the ShipSignal Analyst in
-   Rovo Chat: *"Is version 2.4.0 ready to ship?"*
+   in-progress / blocked / stale issues, then open the ShipSignal project
+   page to see the readiness score and verdict.
 
 ## Permissions
 
 `read:jira-work` (versions, JQL search, issue links) and `write:jira-work`
 (only for the `post-release-brief` comment). Nothing else; no external
-network calls, no Forge LLM usage.
+network calls.
 
 ## Status
 
-Account-free scaffold: manifest, handlers, Jira data layer, scoring engine
-with passing unit tests, UI skeleton, skill playbook. Pending (needs the
-entrant's Atlassian account): `forge create` app ID, `forge lint` validation
-of the Preview modules (`rovo:skill`, `rovo:mcp`), deploy/install, live
-testing, demo video, Devpost submission. See `../findings.md` for the full
-plan and milestones.
+Dashboard renders in production on the entrant's Jira site; scoring engine
+covered by passing unit tests (105/105). Demo video and Devpost submission
+pending.
