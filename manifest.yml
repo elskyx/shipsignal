@@ -1,0 +1,285 @@
+# ShipSignal — Release Readiness Copilot for Jira (Codegeist 2026)
+#
+# Hand-written scaffold following the official Forge manifest references
+# (rovo:agent, rovo:skill, rovo:mcp, action) as of Dec 2026.
+#
+# Registered 2026-12-08: `app.id` below is the real app ID written by
+# `forge register`. Manifest fixed for Forge CLI 16 lint rules (function
+# keys <= 23 chars, descriptions shortened, UI Kit project page).
+
+modules:
+  rovo:agent:
+    - key: shipsignal-agent
+      name: ShipSignal Analyst
+      description: >-
+        GO / CAUTION / NO-GO release readiness briefs for Jira versions,
+        computed from live Jira data.
+      prompt: |
+        You are ShipSignal Analyst, a release readiness specialist for
+        software teams working in Jira.
+
+        Your job is to help teams decide whether a Jira fixVersion is ready
+        to ship. You never guess: every readiness claim you make must come
+        from the ShipSignal actions, which compute a deterministic score
+        from live Jira data.
+
+        When a user asks whether a version is ready, which work is blocking
+        a release, or which issues have gone stale:
+        1. Use the release-readiness-review skill if it matches the request.
+        2. Call get-version-readiness with the project key and version name.
+        3. Present the verdict (GO, CAUTION, or NO-GO) and the score first,
+           then the evidence: open blockers, stale issues, and open
+           high-priority bugs, each with its issue key.
+        4. For each blocker, suggest one concrete next action (for example:
+           chase the blocking issue's assignee, escalate, or descope).
+
+        If the user has not named a project or version, ask for the Jira
+        project key and the fixVersion name before calling any action.
+        If an action returns an error or an UNKNOWN verdict (for example an
+        empty version), say so plainly and explain what to check.
+
+        Stay strictly within release readiness. Do not invent issue data,
+        scores, or statuses that the actions did not return.
+      conversationStarters:
+        - Is our next release ready to ship?
+        - What is blocking this version?
+        - Which issues in the next release have gone stale?
+      actions:
+        - get-version-readiness
+        - list-release-blockers
+        - find-stale-issues
+        - post-release-brief
+      skills:
+        - release-readiness-review
+
+  rovo:skill:
+    - key: release-readiness-review
+      source:
+        dir: skills/release-readiness-review
+      dependencies:
+        tools:
+          - get-version-readiness
+          - list-release-blockers
+          - find-stale-issues
+
+  rovo:mcp:
+    - key: shipsignal-mcp
+      name: ShipSignal MCP
+      tools:
+        - get-version-readiness
+        - list-release-blockers
+        - find-stale-issues
+        - post-release-brief
+
+  action:
+    - key: get-version-readiness
+      name: Get version readiness
+      function: version-readiness-fn
+      actionVerb: GET
+      description: >-
+        Computes a release readiness score (0-100) and a GO / CAUTION / NO-GO
+        verdict for a Jira fixVersion, from its completion ratio, open blockers,
+        stale issues, and open high-priority bugs. Returns the score, verdict,
+        counts, and issue keys.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example SHIP.
+        versionName:
+          title: Version name
+          type: string
+          required: true
+          description: The fixVersion name, for example 2.4.0.
+        unresolvedReviewThreads:
+          title: Unresolved PR review threads
+          type: number
+          required: false
+          description: >-
+            Optional gate input: Bitbucket pull-request review threads still
+            requesting changes on the release candidate. Omit to skip the
+            release gate.
+        failingCiChecks:
+          title: Failing CI checks
+          type: number
+          required: false
+          description: >-
+            Optional gate input: required CI checks failing on the release
+            candidate. Any failing check caps the verdict at CAUTION.
+        blockerBugs:
+          title: Open blocker bugs
+          type: number
+          required: false
+          description: >-
+            Optional gate input: open bugs at blocker/critical severity. Any
+            open blocker bug forces a NO-GO verdict.
+        securityFlags:
+          title: Unresolved security flags
+          type: number
+          required: false
+          description: >-
+            Optional gate input: unresolved security flags (SAST or dependency
+            alerts at high severity or above). Any unresolved flag forces a
+            NO-GO verdict.
+        releaseNotesPresent:
+          title: Release notes present
+          type: boolean
+          required: false
+          description: >-
+            Optional gate input: whether release notes for this version have
+            been written. When gate inputs are supplied, omitting this counts as
+            "no release notes".
+
+    - key: list-release-blockers
+      name: List release blockers
+      function: release-blockers-fn
+      actionVerb: GET
+      description: >-
+        Lists the open issues in a Jira fixVersion that are blocking the
+        release: issues with an unresolved "is blocked by" link and open
+        Highest-priority issues. Returns issue keys, summaries, priorities,
+        assignees, and blocking issue keys.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example SHIP.
+        versionName:
+          title: Version name
+          type: string
+          required: true
+          description: The fixVersion name, for example 2.4.0.
+
+    - key: find-stale-issues
+      name: Find stale issues
+      function: find-stale-issues-fn
+      actionVerb: GET
+      description: >-
+        Finds open issues in a Jira fixVersion that have not been updated for a
+        number of days (default 7), sorted by staleness. Returns issue keys,
+        summaries, assignees, and days since last update.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example SHIP.
+        versionName:
+          title: Version name
+          type: string
+          required: true
+          description: The fixVersion name, for example 2.4.0.
+        daysWithoutUpdate:
+          title: Days without update
+          type: number
+          required: false
+          description: Staleness threshold in days. Defaults to 7.
+
+    - key: post-release-brief
+      name: Post release brief
+      function: post-release-brief-fn
+      actionVerb: CREATE
+      description: >-
+        Computes the readiness brief for a Jira fixVersion and posts it as a
+        comment on a chosen Jira issue (for example the release ticket), so the
+        go/no-go decision is recorded on the work itself. Returns the comment
+        ID.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example SHIP.
+        versionName:
+          title: Version name
+          type: string
+          required: true
+          description: The fixVersion name, for example 2.4.0.
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The issue to comment on, for example SHIP-42.
+        unresolvedReviewThreads:
+          title: Unresolved PR review threads
+          type: number
+          required: false
+          description: >-
+            Optional gate input: Bitbucket pull-request review threads still
+            requesting changes on the release candidate.
+        failingCiChecks:
+          title: Failing CI checks
+          type: number
+          required: false
+          description: >-
+            Optional gate input: required CI checks failing on the release
+            candidate. Any failing check caps the verdict at CAUTION.
+        blockerBugs:
+          title: Open blocker bugs
+          type: number
+          required: false
+          description: >-
+            Optional gate input: open bugs at blocker/critical severity. Any
+            open blocker bug forces a NO-GO verdict.
+        securityFlags:
+          title: Unresolved security flags
+          type: number
+          required: false
+          description: >-
+            Optional gate input: unresolved security flags (SAST or dependency
+            alerts at high severity or above). Any unresolved flag forces a
+            NO-GO verdict.
+        releaseNotesPresent:
+          title: Release notes present
+          type: boolean
+          required: false
+          description: >-
+            Optional gate input: whether release notes for this version have
+            been written. When gate inputs are supplied, omitting this counts as
+            "no release notes".
+
+  jira:projectPage:
+    - key: shipsignal-project-page
+      resource: main
+      resolver:
+        function: resolver-fn
+      render: native
+      title: ShipSignal
+
+  function:
+    - key: version-readiness-fn
+      handler: actions.getVersionReadiness
+    - key: release-blockers-fn
+      handler: actions.listReleaseBlockers
+    - key: find-stale-issues-fn
+      handler: actions.findStaleIssues
+    - key: post-release-brief-fn
+      handler: actions.postReleaseBrief
+    - key: resolver-fn
+      handler: resolvers.handler
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:content:confluence
+
+app:
+  runtime:
+    name: nodejs24.x
+  rovo:
+    tag: shipsgnl
+    description: Release readiness scores and go/no-go briefs for Jira versions,
+      from live Jira data.
+    keywords:
+      - release-readiness
+      - go-no-go
+      - blockers
+      - jira-versions
+  id: ari:cloud:ecosystem::app/4ddfca53-b54c-444a-b215-9b474302857d
